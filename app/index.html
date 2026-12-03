@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Minhas Finanças</title>
+<meta name="description" content="Controle financeiro pessoal: receitas, gastos fixos e variáveis, dinheiro guardado, metas e gráficos. Seus dados ficam no seu navegador.">
+<meta name="theme-color" content="#CC2B7B">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&family=Quicksand:wght@600;700&display=swap">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/app.css">
+<script>
+  /* Aplica o tema salvo antes da página aparecer (evita piscar claro/escuro). */
+  (function () {
+    try {
+      var s = JSON.parse(localStorage.getItem('minhas-financas:v2') || 'null');
+      var t = s && s.settings && s.settings.theme;
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Pular para o conteúdo</a>
+
+<header class="appbar">
+  <div class="wrap appbar-in">
+    <a class="brand-mark" href="../index.html" aria-label="Minhas Finanças — página inicial">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#CC2B7B"/><text x="32" y="40.5" font-family="Arial, sans-serif" font-size="24" font-weight="700" text-anchor="middle" fill="#fff">R$</text></svg>
+      <span>Minhas <em>Finanças</em></span>
+    </a>
+    <div class="tools">
+      <label class="sr" for="year">Ano</label>
+      <select id="year" class="sel"></select>
+      <button type="button" class="btn sm" id="theme" aria-label="Alterar tema"></button>
+      <span class="pill" id="status" data-state="saved" role="status" aria-live="polite">Salvo</span>
+    </div>
+  </div>
+  <div class="wrap"><nav class="nav" id="nav" aria-label="Seções do aplicativo"></nav></div>
+</header>
+
+<div id="banner" class="banner" hidden><div class="wrap" id="banner-text"></div></div>
+
+<main id="main" class="wrap" tabindex="-1">
+  <noscript><p class="empty">Este aplicativo precisa de JavaScript para funcionar. Ative o JavaScript no navegador e recarregue a página.</p></noscript>
+</main>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="../js/core.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/charts.js"></script>
+<script src="../js/app.js"></script>
+</body>
+</html>

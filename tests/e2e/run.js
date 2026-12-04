@@ -204,6 +204,27 @@ async function step(name, fn) {
   });
 
 
+  await step('app instalável: manifesto, ícones e funciona offline', async () => {
+    const ctx2 = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    const pg = await ctx2.newPage();
+    pg.on('pageerror', e => errors.push('[pwa] ' + e));
+    await pg.goto(base + '/app/index.html');
+    const man = await pg.evaluate(async () => { const h = document.querySelector('link[rel=manifest]').href; const r = await fetch(h); return { url: h, j: await r.json() }; });
+    assert.equal(man.j.display, 'standalone');
+    for (const i of man.j.icons) {
+      const st = await pg.evaluate(async u => (await fetch(u)).status, new URL(i.src, man.url).href);
+      assert.equal(st, 200, i.src);
+    }
+    await pg.evaluate(() => navigator.serviceWorker.ready);
+    await pg.reload();                                   // já controlado pelo service worker
+    await pg.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await ctx2.setOffline(true);
+    await pg.reload();
+    await pg.waitForSelector('h1');
+    assert.match(await pg.locator('h1').innerText(), /Resumo/);
+    await ctx2.close();
+  });
+
   /* ---------- sincronização entre dois "aparelhos" (nuvem falsa em memória) ---------- */
   const cloudDb = { row: null, n: 0 };
   const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');

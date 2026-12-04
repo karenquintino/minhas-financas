@@ -7,6 +7,9 @@
 <meta name="description" content="Controle financeiro pessoal: receitas, gastos fixos e variáveis, dinheiro guardado, metas e gráficos. Seus dados ficam no seu navegador.">
 <meta name="theme-color" content="#CC2B7B">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="manifest" href="../manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700&family=Quicksand:wght@600;700&display=swap">
@@ -57,5 +60,10 @@
 <script src="../js/sync.js"></script>
 <script src="../js/cloud.js"></script>
 <script src="../js/app.js"></script>
+<script>
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("../sw.js").catch(function () {}); });
+  }
+</script>
 </body>
 </html>

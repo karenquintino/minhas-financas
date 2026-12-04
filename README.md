@@ -15,6 +15,7 @@ Site e aplicativo de controle financeiro pessoal: receitas, gastos fixos e vari�
 - **Backup** em JSON (salvar/abrir), **exportar CSV** (Excel BR: `;` e vírgula decimal) e **imprimir/PDF**.
 - Salvamento automático, **desfazer** ao excluir, navegação por teclado e leitores de tela, escapamento contra XSS.
 - **Sincronização opcional (Supabase)**: login por e-mail e senha, dados iguais no celular e no computador, proteção contra sobrescrever mudanças (se os dois lados mudaram, você escolhe: juntar, usar a nuvem ou usar este aparelho). Veja [supabase/LEIA-ME.md](supabase/LEIA-ME.md).
+- **Instalável** (PWA): botão Instalar do Chrome/Edge, ícone R$ no atalho, janela própria e abre sem internet.
 - Troca de ano (2024–2035). Dados do app anterior (`minhas-financas-2027-v1`) são migrados automaticamente.
 
 ## Como usar (localmente)
@@ -38,6 +39,7 @@ index.html          página inicial
 app/index.html      o aplicativo
 js/core.js          regras: parse/format de dinheiro, totais, backup, CSV (testado)
 js/storage.js       persistência localStorage, migração e dados corrompidos (testado)
+manifest.webmanifest + sw.js   app instalável (ícone, janela própria, abre offline)
 js/charts.js        gráficos SVG (rosca e barras)
 js/sync.js          lógica de sincronização (testada, independe do Supabase)
 js/cloud.js         conexão com o Supabase (login e tabela)

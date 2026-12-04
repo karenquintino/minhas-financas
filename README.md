@@ -1,6 +1,6 @@
 # Minhas Finanças
 
-Site e aplicativo de controle financeiro pessoal: receitas, gastos fixos e variáveis, dinheiro guardado, metas e gráficos de janeiro a dezembro. Funciona 100% no navegador — **sem servidor, sem cadastro, sem dependências**. Os dados ficam no `localStorage` do seu navegador.
+Site e aplicativo de controle financeiro pessoal: receitas, gastos fixos e variáveis, dinheiro guardado, metas e gráficos de janeiro a dezembro. Funciona 100% no navegador — **sem servidor próprio e sem dependências**. Os dados ficam no `localStorage` do seu navegador e, se você quiser, **sincronizam entre aparelhos** pelo seu próprio projeto no [Supabase](https://supabase.com) (opcional).
 
 ![Mês](docs/mes.png)
 
@@ -14,6 +14,7 @@ Site e aplicativo de controle financeiro pessoal: receitas, gastos fixos e vari�
 - **Metas** (ex.: Viagem, Reserva de emergência) com barra de progresso.
 - **Backup** em JSON (salvar/abrir), **exportar CSV** (Excel BR: `;` e vírgula decimal) e **imprimir/PDF**.
 - Salvamento automático, **desfazer** ao excluir, navegação por teclado e leitores de tela, escapamento contra XSS.
+- **Sincronização opcional (Supabase)**: login por e-mail e senha, dados iguais no celular e no computador, proteção contra sobrescrever mudanças (se os dois lados mudaram, você escolhe: juntar, usar a nuvem ou usar este aparelho). Veja [supabase/LEIA-ME.md](supabase/LEIA-ME.md).
 - Troca de ano (2024–2035). Dados do app anterior (`minhas-financas-2027-v1`) são migrados automaticamente.
 
 ## Como usar (localmente)
@@ -38,6 +39,9 @@ app/index.html      o aplicativo
 js/core.js          regras: parse/format de dinheiro, totais, backup, CSV (testado)
 js/storage.js       persistência localStorage, migração e dados corrompidos (testado)
 js/charts.js        gráficos SVG (rosca e barras)
+js/sync.js          lógica de sincronização (testada, independe do Supabase)
+js/cloud.js         conexão com o Supabase (login e tabela)
+supabase/           schema.sql e LEIA-ME.md (passo a passo)
 js/app.js           telas, rotas (#/resumo, #/mes/janeiro, #/metas, #/categorias, #/dados) e eventos
 css/                base (tokens/tema), app, site
 scripts/serve.js    servidor estático sem dependências
@@ -71,7 +75,9 @@ Todos os caminhos são relativos, então funciona em qualquer subpasta.
 
 ## Privacidade
 
-Nada é enviado para a internet (a única requisição externa é a fonte do Google Fonts, com fallback para fontes do sistema). Limpar os dados do navegador apaga seus lançamentos — faça backups.
+Sem a sincronização ligada, nada é enviado para a internet (a única requisição externa é a fonte do Google Fonts, com fallback para fontes do sistema). Com ela ligada, os dados vão para o **seu** projeto no Supabase, protegidos por login e por regras de linha (RLS): só você lê e grava. Use apenas a chave `anon`/`publishable`, nunca a `service_role` (o app recusa).
+
+> No GitHub Pages, todos os seus sites em `SEU-USUARIO.github.io` compartilham o mesmo armazenamento do navegador. Não publique ali código de terceiros em que você não confie. Limpar os dados do navegador apaga seus lançamentos — faça backups.
 
 ## Licença
 

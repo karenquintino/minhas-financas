@@ -26,9 +26,11 @@
   var STATUS = { saved: 'Salvo', saving: 'Salvando…', error: 'Não salvou' };
   var saveTimer = null, dirty = false;
   function setStatus(s) { $status.dataset.state = s; $status.textContent = STATUS[s]; }
-  function touch() {
+  /* touch(true) = ajuste só deste aparelho (tema, ano): não vai para a nuvem. */
+  function touch(localOnly) {
     dirty = true; setStatus('saving');
     clearTimeout(saveTimer); saveTimer = setTimeout(flush, 350);
+    if (!localOnly && cfg.url) { writeCfg({ dirty: true }); schedulePush(); }
   }
   function flush() {
     clearTimeout(saveTimer);
@@ -57,7 +59,7 @@
   $theme.addEventListener('click', function () {
     var order = ['auto', 'light', 'dark'];
     S.settings.theme = order[(order.indexOf(S.settings.theme) + 1) % 3];
-    applyTheme(); touch(); if (route.name === 'dados') render();
+    applyTheme(); touch(true); if (route.name === 'dados') render();
   });
 
   /* ---------- ano ---------- */
@@ -69,7 +71,7 @@
     $year.innerHTML = h;
   }
   $year.addEventListener('change', function () {
-    year = +$year.value; S.settings.year = year; touch(); render(true);
+    year = +$year.value; S.settings.year = year; touch(true); render(true);
   });
 
   /* ---------- toast ---------- */
@@ -257,14 +259,15 @@
       return '<button type="button" data-act="theme" data-t="' + t[0] + '" aria-pressed="' + (S.settings.theme === t[0]) + '">' + t[1] + '</button>';
     }).join('');
     var wipe = wipeAsk
-      ? '<p><b>Tem certeza?</b> Isso apaga todos os anos, categorias e metas deste navegador e não pode ser desfeito.</p><div class="acts"><button type="button" class="btn danger solid" data-act="wipe-do">Sim, apagar tudo</button><button type="button" class="btn" data-act="wipe-cancel">Cancelar</button></div>'
+      ? '<p><b>Tem certeza?</b> Isso apaga todos os anos, categorias e metas deste navegador e não pode ser desfeito.' + (cfg.url ? ' Os dados que já estão na nuvem não são apagados e voltam na próxima sincronização.' : '') + '</p><div class="acts"><button type="button" class="btn danger solid" data-act="wipe-do">Sim, apagar tudo</button><button type="button" class="btn" data-act="wipe-cancel">Cancelar</button></div>'
       : '<p>Apaga todos os dados guardados neste navegador. Faça um backup antes.</p><div class="acts"><button type="button" class="btn danger" data-act="wipe-ask">Apagar todos os dados</button></div>';
     return '<div class="phead"><h1><span>Dados</span> e ajustes</h1></div>' +
-      '<p class="lead">Tudo fica salvo neste navegador, neste aparelho. Nada é enviado para a internet. Guarde backups para não perder seus dados.</p>' +
+      '<p class="lead">Tudo fica salvo neste navegador, neste aparelho. Nada é enviado para a internet, a não ser que você ligue a sincronização abaixo. Guarde backups para não perder seus dados.</p>' +
       '<div class="cards">' +
       '<section class="card"><h2>Backup</h2><p>Salva todos os anos, categorias e metas em um arquivo. Ao abrir um backup, os meses dele substituem os meses iguais que já existem.</p><div class="acts"><button type="button" class="btn primary" data-act="backup">Salvar backup</button><button type="button" class="btn" data-act="restore">Abrir backup</button></div><input type="file" id="bk-file" accept=".json,application/json" hidden></section>' +
       '<section class="card"><h2>Planilha (CSV)</h2><p>Exporta os lançamentos de ' + year + ' para abrir no Excel, LibreOffice ou Google Planilhas.</p><div class="acts"><button type="button" class="btn" data-act="csv">Baixar CSV de ' + year + '</button><button type="button" class="btn" data-act="print">Imprimir / PDF</button></div></section>' +
       '<section class="card"><h2>Aparência</h2><p>Escolha claro, escuro ou deixe seguir o sistema.</p><div class="seg" role="group" aria-label="Tema">' + themes + '</div></section>' +
+      '<section class="card wide" id="sync-card" aria-labelledby="h-sync">' + syncCardHTML() + '</section>' +
       '<section class="card"><h2>Neste navegador</h2><p>' + yearsN + (yearsN === 1 ? ' ano com dados' : ' anos com dados') + ' · cerca de ' + kb + ' KB usados.' + (storageOK ? '' : ' O armazenamento está indisponível.') + '</p></section>' +
       '<section class="card warn"><h2>Apagar tudo</h2>' + wipe + '</section></div>';
   }
@@ -344,6 +347,10 @@
       if (!name) return;
       var v = C.parseMoney(document.getElementById('meta-target').value);
       upsertMeta(name, v !== null && v > 0 ? v : null); touch(); render(true); toast('Meta salva.');
+    } else if (e.target.id === 'sy-cfg') {
+      cloudSaveCfg();
+    } else if (e.target.id === 'sy-form') {
+      cloudAuth('signIn');
     } else if (e.target.id === 'cat-form') {
       var c = document.getElementById('cat-name').value.trim().slice(0, 40);
       if (!c) return;
@@ -418,7 +425,7 @@
       S.settings.cats = S.settings.cats.filter(function (x) { return x !== cat; });
       touch(); render(true); toast('Categoria removida.');
     } else if (act === 'theme') {
-      S.settings.theme = btn.dataset.t; applyTheme(); touch(); render(true);
+      S.settings.theme = btn.dataset.t; applyTheme(); touch(true); render(true);
     } else if (act === 'backup') {
       flush();
       download('backup-minhas-financas.json', JSON.stringify(C.makeBackup(S), null, 1), 'application/json');
@@ -430,10 +437,16 @@
       toast('Planilha de ' + year + ' baixada.');
     } else if (act === 'print') {
       window.print();
+    } else if (act === 'sy-signup') { cloudAuth('signUp');
+    } else if (act === 'sy-logout') { cloudLogout();
+    } else if (act === 'sy-now') { syncRun(true);
+    } else if (act === 'sy-forget') { cloudForget();
+    } else if (act === 'sy-cloud' || act === 'sy-local' || act === 'sy-merge') { cloudResolve(act.slice(3));
     } else if (act === 'wipe-ask') { wipeAsk = true; render(true); }
     else if (act === 'wipe-cancel') { wipeAsk = false; render(true); }
     else if (act === 'wipe-do') {
       store.clear(); S = C.emptyState(); year = new Date().getFullYear(); wipeAsk = false;
+      if (cfg.url) writeCfg({ lastStamp: null, dirty: false });
       dirty = false; applyTheme(); setStatus('saved'); render(true); toast('Todos os dados foram apagados.');
     }
   });
@@ -445,6 +458,136 @@
     }
   });
 
+  /* ---------- nuvem (Supabase) ---------- */
+  var SYNC_KEY = 'minhas-financas:sync', BACKUP_KEY = 'minhas-financas:v2:antes-da-nuvem';
+  var Sy = window.FinSync, cfg = {};
+  try { cfg = JSON.parse(storage.getItem(SYNC_KEY) || '{}') || {}; } catch (e) { cfg = {}; }
+  function writeCfg(p) {
+    cfg = Object.assign({}, cfg, p);
+    try { storage.setItem(SYNC_KEY, JSON.stringify(cfg)); } catch (e) { /* sem espaço */ }
+  }
+  var cloud = null, engine = null, cloudUser = null, cloudState = 'off', cloudNote = '', cloudAt = null, cloudBusyAuth = false;
+  var PILL = { off: 'Nuvem desligada', ok: 'Sincronizado', busy: 'Sincronizando…', ask: 'Escolha uma versão', offline: 'Sem internet', error: 'Erro na nuvem' };
+  var $sync = document.getElementById('sync-pill');
+
+  function paintPill() {
+    if (!cfg.url) { $sync.hidden = true; return; }
+    $sync.hidden = false;
+    var st = cloudUser ? cloudState : 'off';
+    $sync.dataset.state = st; $sync.textContent = cloudUser ? PILL[st] : 'Entrar na nuvem';
+  }
+  function paintCard() {
+    paintPill();
+    var card = document.getElementById('sync-card');
+    if (!card || route.name !== 'dados') return;
+    var em = document.getElementById('sy-email'), pw = document.getElementById('sy-pw');
+    var keep = { e: em ? em.value : '', p: pw ? pw.value : '' };
+    card.innerHTML = syncCardHTML();
+    em = document.getElementById('sy-email'); pw = document.getElementById('sy-pw');
+    if (em) em.value = keep.e;
+    if (pw) pw.value = keep.p;
+  }
+  function hostOf(u) { try { return new URL(u).host; } catch (e) { return u; } }
+  function syncCardHTML() {
+    var h = '<h2 id="h-sync">Sincronizar entre aparelhos (Supabase)</h2>';
+    if (!cfg.url) {
+      return h + '<p>Guarde uma cópia na nuvem para usar no celular e no computador com os mesmos dados. Você precisa de um projeto no Supabase (grátis): siga o passo a passo em <b>supabase/LEIA-ME.md</b> no projeto e cole abaixo o endereço e a chave <b>anon / public</b>.</p>' +
+        '<form class="form" id="sy-cfg" autocomplete="off"><label>Endereço do projeto<input id="sy-url" placeholder="https://abcdefgh.supabase.co" inputmode="url" required></label>' +
+        '<label>Chave anon / public<input id="sy-key" placeholder="eyJ… ou sb_publishable_…" required></label><button class="btn primary" type="submit">Salvar</button></form>' +
+        (cloudNote ? '<p class="msg-bad" role="alert">' + esc(cloudNote) + '</p>' : '');
+    }
+    if (!cloudUser) {
+      return h + '<p>Projeto: <b>' + esc(hostOf(cfg.url)) + '</b>. Entre com e-mail e senha (ou crie sua conta) para sincronizar.</p>' +
+        '<form class="form" id="sy-form"><label>E-mail<input id="sy-email" type="email" autocomplete="username" required></label>' +
+        '<label>Senha<input id="sy-pw" type="password" autocomplete="current-password" minlength="6" required></label>' +
+        '<button class="btn primary" type="submit"' + (cloudBusyAuth ? ' disabled' : '') + '>Entrar</button>' +
+        '<button class="btn" type="button" data-act="sy-signup"' + (cloudBusyAuth ? ' disabled' : '') + '>Criar conta</button></form>' +
+        (cloudNote ? '<p class="msg-bad" role="alert">' + esc(cloudNote) + '</p>' : '') +
+        '<div class="acts"><button type="button" class="btn sm danger" data-act="sy-forget">Trocar projeto</button></div>';
+    }
+    var line = { ok: 'Tudo sincronizado' + (cloudAt ? ' às ' + cloudAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') + '.',
+      busy: 'Sincronizando…', offline: 'Sem internet. Suas alterações ficam neste aparelho e sobem quando a conexão voltar.',
+      error: 'Não foi possível sincronizar: ' + esc(cloudNote), ask: '' }[cloudState] || '';
+    var ask = cloudState === 'ask'
+      ? '<div class="conflict" role="alert"><p><b>Os dois lados têm mudanças diferentes.</b> Nada foi sobrescrito. Escolha o que fazer (uma cópia deste aparelho é guardada antes de trocar):</p><div class="acts">' +
+        '<button type="button" class="btn primary" data-act="sy-merge">Juntar os dois</button>' +
+        '<button type="button" class="btn" data-act="sy-cloud">Usar a nuvem</button>' +
+        '<button type="button" class="btn" data-act="sy-local">Usar este aparelho</button></div>' +
+        '<p class="hint">“Juntar”: meses da nuvem substituem os meses iguais deste aparelho; os demais ficam.</p></div>' : '';
+    return h + '<p>Conectada como <b>' + esc(cloudUser.email) + '</b>. ' + line + '</p>' + ask +
+      '<div class="acts"><button type="button" class="btn" data-act="sy-now">Sincronizar agora</button><button type="button" class="btn" data-act="sy-logout">Sair da conta</button><button type="button" class="btn sm danger" data-act="sy-forget">Desligar nuvem</button></div>';
+  }
+
+  function cloudInit() {
+    if (!cfg.url || !cfg.key) { paintPill(); return; }
+    cloud = window.FinCloud.create(cfg.url, cfg.key);
+    engine = Sy.createEngine({
+      core: C, adapter: cloud,
+      getState: function () { return S; },
+      setState: function (st) { S = st; dirty = true; flush(); render(true); },
+      getMeta: function () { return cfg; },
+      setMeta: function (p) { writeCfg(p); },
+      beforeReplace: function () { try { storage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { /* sem espaço */ } },
+      onStatus: function (st, info) {
+        cloudState = st; cloudNote = info || '';
+        if (st === 'ok') cloudAt = new Date();
+        paintCard();
+      }
+    });
+    cloud.session().then(function (u) { cloudUser = u; paintCard(); if (u) syncRun(true); })
+      .catch(function (e) { cloudNote = e.message; cloudState = e.offline ? 'offline' : 'error'; paintCard(); });
+  }
+  var lastRun = 0, pushTimer = null;
+  function syncRun(force) {
+    if (!engine || !cloudUser) return;
+    if (!force && Date.now() - lastRun < 20000) return;
+    if (cloudState === 'ask' && !force) return;
+    lastRun = Date.now();
+    engine.run();
+  }
+  function schedulePush() {
+    clearTimeout(pushTimer);
+    if (!engine || !cloudUser || cloudState === 'ask') return;
+    pushTimer = setTimeout(function () { lastRun = 0; syncRun(false); }, 2500);
+  }
+  function cloudSaveCfg() {
+    var url = document.getElementById('sy-url').value.trim().replace(/\/$/, ''), key = document.getElementById('sy-key').value.trim();
+    var bad = Sy.urlProblem(url) || Sy.keyProblem(key);
+    if (bad) { cloudNote = bad; paintCard(); return; }
+    cloudNote = ''; writeCfg({ url: url, key: key, lastStamp: null, dirty: false });
+    cloudInit(); paintCard(); toast('Projeto salvo. Agora entre com e-mail e senha.');
+  }
+  function cloudAuth(kind) {
+    if (!cloud || cloudBusyAuth) return;
+    var email = document.getElementById('sy-email').value.trim(), pw = document.getElementById('sy-pw').value;
+    if (!email || pw.length < 6) { cloudNote = 'Digite o e-mail e uma senha com pelo menos 6 caracteres.'; paintCard(); return; }
+    cloudBusyAuth = true; cloudNote = ''; paintCard();
+    cloud[kind](email, pw).then(function (u) {
+      cloudBusyAuth = false;
+      if (u.needsConfirm) { cloudNote = ''; paintCard(); toast('Conta criada. Confirme seu e-mail e depois toque em Entrar.'); return; }
+      cloudUser = { email: u.email }; cloudNote = ''; paintCard(); syncRun(true);
+    }).catch(function (e) { cloudBusyAuth = false; cloudNote = e.message; paintCard(); });
+  }
+  function cloudLogout() {
+    if (!cloud) return;
+    cloud.signOut().then(function () { cloudUser = null; cloudState = 'off'; cloudNote = ''; paintCard(); toast('Você saiu. Os dados continuam neste aparelho.'); })
+      .catch(function (e) { cloudNote = e.message; paintCard(); });
+  }
+  function cloudForget() {
+    var done = function () {
+      cloud = null; engine = null; cloudUser = null; cloudState = 'off'; cloudNote = '';
+      cfg = {}; try { storage.removeItem(SYNC_KEY); } catch (e) { /* ok */ }
+      paintCard(); toast('Nuvem desligada. Os dados continuam neste aparelho e na nuvem.');
+    };
+    if (cloud && cloudUser) cloud.signOut().then(done, done); else done();
+  }
+  function cloudResolve(choice) { if (engine) engine.resolve(choice).then(function () { paintCard(); render(true); }); }
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) syncRun(false); });
+  window.addEventListener('focus', function () { syncRun(false); });
+  window.addEventListener('online', function () { syncRun(true); });
+  setInterval(function () { if (!document.hidden) syncRun(false); }, 60000);
+
   /* ---------- início ---------- */
   applyTheme();
   buildNav();
@@ -454,4 +597,5 @@
   if (boot.migrated) { year = 2027; touch(); }
   setStatus(boot.available ? 'saved' : 'error');
   go();
+  cloudInit();
 })();

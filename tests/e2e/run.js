@@ -203,6 +203,124 @@ async function step(name, fn) {
     assert.match(await txt('h1'), /Resumo/);
   });
 
+
+  /* ---------- sincronização entre dois "aparelhos" (nuvem falsa em memória) ---------- */
+  const cloudDb = { row: null, n: 0 };
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const ANON = 'x.' + b64({ role: 'anon' }) + '.y', SERVICE = 'x.' + b64({ role: 'service_role' }) + '.y';
+  async function newDevice() {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'pt-BR' });
+    await c.exposeFunction('__dbPull', () => cloudDb.row ? JSON.parse(JSON.stringify(cloudDb.row)) : null);
+    await c.exposeFunction('__dbPush', (data, expected) => {
+      if (expected === null ? cloudDb.row !== null : (!cloudDb.row || cloudDb.row.updated_at !== expected)) return { conflict: true };
+      cloudDb.row = { data, updated_at: 'v' + (++cloudDb.n) };
+      return { updated_at: cloudDb.row.updated_at };
+    });
+    await c.addInitScript(() => {
+      window.FinTestAdapter = () => ({
+        session: async () => JSON.parse(localStorage.getItem('__sess') || 'null'),
+        signIn: async (e, p) => { if (p !== 'senha123') throw new Error('E-mail ou senha incorretos.'); localStorage.setItem('__sess', JSON.stringify({ email: e })); return { email: e }; },
+        signUp: async (e) => ({ email: e, needsConfirm: true }),
+        signOut: async () => { localStorage.removeItem('__sess'); return true; },
+        pull: () => window.__dbPull(),
+        push: (d, x) => window.__dbPush(d, x)
+      });
+    });
+    const pg = await c.newPage();
+    pg.on('pageerror', e => errors.push('[nuvem] ' + e));
+    await pg.goto(base + '/app/index.html#/dados');
+    return pg;
+  }
+  async function connect(pg) {
+    await pg.fill('#sy-url', 'https://abcdefgh.supabase.co');
+    await pg.fill('#sy-key', ANON);
+    await pg.click('#sy-cfg button[type="submit"]');
+    await pg.fill('#sy-email', 'karen@exemplo.com');
+    await pg.fill('#sy-pw', 'senha123');
+    await pg.click('#sy-form button[type="submit"]');
+    await pg.waitForSelector('#sync-pill[data-state="ok"]');
+  }
+  async function addRec(pg, mes, desc, val) {
+    await pg.click('a.chip[data-r="mes/' + mes + '"]');
+    await pg.click('button[data-act="add"][data-sec="rec"]');
+    const row = pg.locator('.row-rec').last();
+    await row.locator('[data-f="desc"]').fill(desc);
+    await row.locator('[data-f="v"]').fill(String(val));
+    await row.locator('[data-f="v"]').blur();
+  }
+  let A, B;
+
+  await step('nuvem: chave secreta e endereço inválido são recusados', async () => {
+    A = await newDevice();
+    await A.fill('#sy-url', 'https://exemplo.com'); await A.fill('#sy-key', ANON);
+    await A.click('#sy-cfg button[type="submit"]');
+    assert.match(await A.locator('.msg-bad').innerText(), /supabase/);
+    await A.fill('#sy-url', 'https://abcdefgh.supabase.co'); await A.fill('#sy-key', SERVICE);
+    await A.click('#sy-cfg button[type="submit"]');
+    assert.match(await A.locator('.msg-bad').innerText(), /secreta|service_role/);
+  });
+
+  await step('nuvem: senha errada mostra aviso; senha certa entra e envia os dados', async () => {
+    await addRec(A, 'janeiro', 'Salário', 1000);
+    await A.click('a.chip[data-r="dados"]');
+    await A.fill('#sy-url', 'https://abcdefgh.supabase.co'); await A.fill('#sy-key', ANON);
+    await A.click('#sy-cfg button[type="submit"]');
+    await A.fill('#sy-email', 'karen@exemplo.com'); await A.fill('#sy-pw', 'errada1');
+    await A.click('#sy-form button[type="submit"]');
+    await A.waitForSelector('.msg-bad:has-text("incorretos")');
+    await A.fill('#sy-pw', 'senha123');
+    await A.click('#sy-form button[type="submit"]');
+    await A.waitForSelector('#sync-pill[data-state="ok"]');
+    assert.ok(cloudDb.row, 'nada foi gravado na nuvem');
+    assert.equal(cloudDb.row.data.years[Object.keys(cloudDb.row.data.years)[0]][0].rec[0].v, 1000);
+  });
+
+  await step('nuvem: segundo aparelho entra e recebe os dados', async () => {
+    B = await newDevice();
+    await connect(B);
+    await B.click('a.chip[data-r="mes/janeiro"]');
+    await B.waitForSelector('h1:has-text("Janeiro")');
+    assert.match(await B.locator('#st-rec').innerText(), /1\.000,00/);
+  });
+
+  await step('nuvem: mudança no aparelho B chega ao A ao sincronizar', async () => {
+    await addRec(B, 'janeiro', 'Freela', 50);
+    await B.waitForFunction(() => document.getElementById('sync-pill').dataset.state === 'ok' && JSON.parse(localStorage.getItem('minhas-financas:sync')).dirty === false);
+    await A.click('a.chip[data-r="dados"]');
+    await A.click('button[data-act="sy-now"]');
+    await A.click('a.chip[data-r="mes/janeiro"]');
+    await A.waitForFunction(() => { const e = document.getElementById('st-rec'); return !!e && /1\.050,00/.test(e.textContent); });
+  });
+
+  await step('nuvem: mudanças nos dois lados geram escolha e "Juntar" preserva tudo', async () => {
+    await addRec(A, 'fevereiro', 'Extra A', 10);
+    await A.waitForFunction(() => JSON.parse(localStorage.getItem('minhas-financas:sync')).dirty === false);
+    await addRec(B, 'marco', 'Extra B', 20);              // B ainda não viu o Extra A
+    await B.click('a.chip[data-r="dados"]');
+    await B.waitForSelector('.conflict', { timeout: 8000 });
+    assert.equal(await B.locator('#sync-pill').getAttribute('data-state'), 'ask');
+    await B.click('button[data-act="sy-merge"]');
+    await B.waitForSelector('#sync-pill[data-state="ok"]');
+    await B.click('a.chip[data-r="mes/fevereiro"]');
+    await B.waitForFunction(() => { const e = document.getElementById('st-rec'); return !!e && /10,00/.test(e.textContent); });
+    await B.click('a.chip[data-r="mes/marco"]');
+    await B.waitForFunction(() => { const e = document.getElementById('st-rec'); return !!e && /20,00/.test(e.textContent); });
+    const keep = await B.evaluate(() => localStorage.getItem('minhas-financas:v2:antes-da-nuvem'));
+    assert.ok(keep && keep.includes('Extra B'), 'cópia de segurança local não foi guardada');
+  });
+
+  await step('nuvem: sair e desligar não apagam os dados do aparelho', async () => {
+    await B.click('a.chip[data-r="dados"]');
+    await B.click('button[data-act="sy-logout"]');
+    await B.waitForSelector('#sy-form');
+    await B.click('button[data-act="sy-forget"]');
+    await B.waitForSelector('#sy-cfg');
+    await B.click('a.chip[data-r="mes/janeiro"]');
+    await B.waitForSelector('h1:has-text("Janeiro")');
+    assert.match(await B.locator('#st-rec').innerText(), /1\.050,00/);
+    await A.context().close(); await B.context().close();
+  });
+
   await step('nenhum erro de JavaScript no console', async () => { assert.deepEqual(errors, []); });
 
   await browser.close(); server.close();
